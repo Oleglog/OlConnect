@@ -63,34 +63,43 @@ internal class ApkUpdateInstaller(
     private fun openUrlConnection(targetUrl: String): java.net.HttpURLConnection {
         var currentUrl = targetUrl
         for (hop in 0 until 5) {
+            require(currentUrl.startsWith("https://", ignoreCase = true)) { "Update download must use HTTPS" }
             val url = URL(currentUrl)
             val connection = (if (proxy != null) url.openConnection(proxy) else url.openConnection()) as java.net.HttpURLConnection
             connection.connectTimeout = TIMEOUT_MILLIS
             connection.readTimeout = TIMEOUT_MILLIS
-            connection.instanceFollowRedirects = true
+            connection.instanceFollowRedirects = false
             val code = connection.responseCode
             if (code in 300..399) {
-                val location = connection.getHeaderField("Location") ?: break
+                val location = connection.getHeaderField("Location") ?: return connection
                 connection.disconnect()
-                currentUrl = if (location.startsWith("http://") || location.startsWith("https://")) {
+                val nextUrl = if (location.startsWith("http://", ignoreCase = true) || location.startsWith("https://", ignoreCase = true)) {
                     location
                 } else {
                     URL(url, location).toString()
                 }
+                require(nextUrl.startsWith("https://", ignoreCase = true)) { "Update redirect must stay on HTTPS" }
+                currentUrl = nextUrl
                 continue
             }
             return connection
         }
-        val fallbackUrl = URL(currentUrl)
-        return (if (proxy != null) fallbackUrl.openConnection(proxy) else fallbackUrl.openConnection()) as java.net.HttpURLConnection
+        throw IllegalStateException("Too many redirects while downloading update")
     }
 
     private fun downloadApk(
         asset: GitHubRelease.ReleaseAsset,
         onProgress: ((downloaded: Long, total: Long) -> Unit)?,
     ): File {
+        val safeName = asset.name
+        require(safeName.isNotBlank() && safeName == File(safeName).name && !safeName.contains("..") && !safeName.contains('\\') && !safeName.contains('/')) {
+            "Invalid APK asset name"
+        }
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val file = File(dir, asset.name)
+        val file = File(dir, safeName)
+        require(file.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+            "Invalid APK destination path"
+        }
         val connection = openUrlConnection(asset.downloadUrl)
         try {
             require(connection.responseCode in 200..299) { "APK download failed: HTTP ${connection.responseCode}" }
@@ -146,10 +155,9 @@ internal class ApkUpdateInstaller(
             // ensuring the downloaded APK is signed with the same key.
             else -> installedSigningCertDigests()
         }
-        if (trustedDigests.isNotEmpty()) {
-            require(actualDigests.any { actual -> trustedDigests.any { actual.equals(it, ignoreCase = true) } }) {
-                "APK signing certificate mismatch"
-            }
+        require(trustedDigests.isNotEmpty()) { "No trusted signing certificate available for update verification" }
+        require(actualDigests.any { actual -> trustedDigests.any { actual.equals(it, ignoreCase = true) } }) {
+            "APK signing certificate mismatch"
         }
     }
 
