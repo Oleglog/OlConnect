@@ -265,7 +265,7 @@ func parseCaptchaHTML(html, pageURL string) (*captchaSSRData, string, error) {
 			return nil, "", newCaptchaError("smartcaptcha checkbox", pageURL)
 		}
 	} else if bytes.Contains([]byte(html), []byte("checkbox-captcha-form")) {
-		return nil, "", fmt.Errorf("%w: smartcaptcha checkbox", ErrCaptchaRequired)
+		return nil, "", newCaptchaError("smartcaptcha checkbox", pageURL)
 	} else {
 		return nil, "", fmt.Errorf("captcha: __SSR_DATA__ not found")
 	}

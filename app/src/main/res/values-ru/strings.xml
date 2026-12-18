@@ -26,6 +26,7 @@
     <string name="profile_field_room_password">Пароль комнаты</string>
     <string name="profile_field_client_id">ID клиента</string>
     <string name="profile_field_key">Ключ шифрования</string>
+    <string name="profile_openflux_encryption_key_helper">Обязателен для Яндекс Доски (64 hex-символа)</string>
     <string name="profile_field_auth_token">Токен авторизации</string>
     <string name="profile_field_dns">DNS-сервер</string>
     <string name="profile_field_cookies">Куки сессии (Mail.ru / Яндекс)</string>

@@ -259,7 +259,6 @@ class OlcrtcVpnService : VpnService() {
         when (intent?.action) {
             ACTION_START -> {
                 startForeground(NOTIFICATION_ID, notification())
-                acquireWakeLock()
                 val subscriptionProfileId = intent.getStringExtra(EXTRA_SUBSCRIPTION_PROFILE_ID)
                 val localProfileId = intent.getLongExtra(EXTRA_PROFILE_ID, 0)
                 val profile = when {
@@ -727,6 +726,7 @@ class OlcrtcVpnService : VpnService() {
         val loadStartedAt = SystemClock.elapsedRealtime()
         try {
             val profile = loadProfile(reference) ?: error("profile ${reference.displayId} not found")
+            activeProfileInfo = ProfileInfo.from(profile)
             logStageReady(ConnectionStage.LOAD_PROFILE, loadStartedAt)
             launchConnectionAttempt(reference, profile, reconnecting = true)
         } catch (error: Throwable) {
@@ -760,49 +760,79 @@ class OlcrtcVpnService : VpnService() {
         }
         // Issue #47: with Auto failover on, walk the ordered profile list
         // instead of retrying the same blocked carrier forever.
-        val failoverTarget = nextFailoverTarget()
-        if (failoverTarget != null) {
-            networkReconnectRequested = true
-            reconnectAttemptCount++
-            if (publishedState != VpnState.RECONNECTING) transition(VpnState.RECONNECTING)
-            else notifyCallbacks()
-            diagnostics.append(
-                "info",
-                "VPN auto-failover ${activeProfile?.sessionId} -> ${failoverTarget.sessionId} " +
-                    "attempt=$reconnectAttemptCount",
-            )
-            activeProfile = failoverTarget
-            persistVpnIntent(true, failoverTarget)
-            scheduleAutomaticReconnect(0)
-            return
+        when (val decision = nextFailoverDecision()) {
+            is FailoverDecision.Switch -> {
+                val failoverTarget = decision.target
+                networkReconnectRequested = true
+                reconnectAttemptCount++
+                diagnostics.append(
+                    "info",
+                    "VPN auto-failover ${activeProfile?.sessionId} -> ${failoverTarget.sessionId} " +
+                        "attempt=$reconnectAttemptCount",
+                )
+                activeProfile = failoverTarget
+                activeProfileInfo = runCatching { loadProfile(failoverTarget) }
+                    .getOrNull()
+                    ?.let(ProfileInfo::from)
+                persistVpnIntent(true, failoverTarget)
+                if (publishedState != VpnState.RECONNECTING) transition(VpnState.RECONNECTING)
+                else notifyCallbacks()
+                scheduleAutomaticReconnect(0)
+                return
+            }
+            FailoverDecision.Exhausted -> {
+                diagnostics.append(
+                    "info",
+                    "VPN auto-failover exhausted after $reconnectAttemptCount attempts " +
+                        "last=${activeProfile?.sessionId}",
+                )
+                failoverState = ProfileFailover.onSuccess()
+                cancelAutomaticReconnect()
+                finishConnectionSession(error.message ?: error.javaClass.simpleName)
+                persistVpnIntent(false, activeProfile ?: persistedProfileReference())
+                transition(VpnState.ERROR, userConnectionError(error))
+                releaseWakeLock()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                return
+            }
+            FailoverDecision.Retry -> {
+                networkReconnectRequested = true
+                reconnectAttemptCount++
+                if (publishedState != VpnState.RECONNECTING) transition(VpnState.RECONNECTING)
+                else notifyCallbacks()
+                scheduleAutomaticReconnect()
+            }
         }
-        networkReconnectRequested = true
-        reconnectAttemptCount++
-        if (publishedState != VpnState.RECONNECTING) transition(VpnState.RECONNECTING)
-        else notifyCallbacks()
-        scheduleAutomaticReconnect()
+    }
+
+    private sealed interface FailoverDecision {
+        data class Switch(val target: ProfileReference) : FailoverDecision
+        data object Retry : FailoverDecision
+        data object Exhausted : FailoverDecision
     }
 
     /**
-     * Returns the next profile to try when Auto failover is enabled, or null
-     * to keep the legacy same-profile retry. Builds the candidate order
-     * from stored profiles (favorites → last successful → rest).
+     * Decides the next step when Auto failover is enabled: switch to the next
+     * profile, keep retrying the current one (legacy or intra-profile retry),
+     * or transition to ERROR once the full walk is exhausted.
      */
-    private fun nextFailoverTarget(): ProfileReference? {
+    private fun nextFailoverDecision(): FailoverDecision {
         if (!routingSettings.getAutoFailover()) {
             failoverState = ProfileFailover.onSuccess()
-            return null
+            return FailoverDecision.Retry
         }
-        val failed = activeProfile ?: return null
+        val failed = activeProfile ?: return FailoverDecision.Retry
         val order = orderedFailoverReferences()
-        if (order.size < 2) return null
+        if (order.size < 2) return FailoverDecision.Retry
         if (failoverState.order != order) {
             failoverState = ProfileFailover.start(order, failed.sessionId)
         }
         val (updated, next) = ProfileFailover.onFailure(failoverState, failed.sessionId)
         failoverState = updated
-        if (next == null || next == failed.sessionId) return null
-        return parseProfileReference(next) ?: return null
+        if (next == null) return FailoverDecision.Exhausted
+        if (next == failed.sessionId) return FailoverDecision.Retry
+        val target = parseProfileReference(next) ?: return FailoverDecision.Exhausted
+        return FailoverDecision.Switch(target)
     }
 
     private fun orderedFailoverReferences(): List<String> {

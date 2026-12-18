@@ -101,7 +101,7 @@ class CaptchaRecoveryTest {
                     transport = transport,
                 ),
             )
-            val expected = transport.value in setOf("vyandex", "yandex", "volga", "auto")
+            val expected = transport.value in setOf("vyandex", "yandex", "volga", "boards", "auto")
             assertEquals(
                 transport.value,
                 expected,

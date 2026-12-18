@@ -28,7 +28,7 @@ internal val CAPTCHA_COOKIE_HOSTS = listOf(
  * when the user never picked the transport explicitly.
  */
 internal fun isYandexCarrier(transport: String): Boolean =
-    transport.trim().lowercase(Locale.ROOT) in setOf("vyandex", "yandex", "volga", "auto")
+    transport.trim().lowercase(Locale.ROOT) in setOf("vyandex", "yandex", "volga", "boards", "auto")
 
 private val URL_PATTERN = Regex("""https?://\S+""")
 private val URL_TAIL = charArrayOf('.', ',', ';', ':', ')', ']', '"', '\'')

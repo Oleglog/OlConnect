@@ -127,7 +127,7 @@ internal class SubscriptionRefresher(
             source.url,
             etag = source.etag.takeUnless { force },
             lastModified = source.lastModified.takeUnless { force },
-            allowUntrustedCertificate = true,
+            allowUntrustedCertificate = false,
         )
         if (response.notModified) {
             repository.markSubscriptionRefresh(

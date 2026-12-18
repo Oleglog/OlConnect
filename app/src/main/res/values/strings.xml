@@ -25,6 +25,7 @@
     <string name="profile_field_room_password">Room password</string>
     <string name="profile_field_client_id">Client ID</string>
     <string name="profile_field_key">Encryption key</string>
+    <string name="profile_openflux_encryption_key_helper">Required for Yandex Boards (64 hex characters)</string>
     <string name="profile_field_auth_token">Authentication token</string>
     <string name="profile_field_dns">DNS server</string>
     <string name="profile_field_cookies">Session cookies (Mail.ru / Yandex)</string>

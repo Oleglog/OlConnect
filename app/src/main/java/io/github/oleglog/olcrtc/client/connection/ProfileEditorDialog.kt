@@ -252,6 +252,15 @@ internal object ProfileEditorDialog {
             },
         )
         val dns = field(fragment, form, R.string.profile_field_dns, profile.dnsServer.orEmpty())
+        val encryptionKey = field(
+            fragment,
+            form,
+            R.string.profile_field_key,
+            profile.encryptionKey.orEmpty(),
+            secret = true,
+        ).apply {
+            layout.helperText = fragment.getString(R.string.profile_openflux_encryption_key_helper)
+        }
         val cookies = field(fragment, form, R.string.profile_field_cookies, profile.cookies.orEmpty())
         // Cookie paste/clear helpers: cookies.txt content is long, typing it
         // by hand is error-prone — paste from the clipboard in one tap.
@@ -300,7 +309,7 @@ internal object ProfileEditorDialog {
                     transport = transport.selected,
                     codec = codec.selected,
                     dnsServer = dns.optionalValue(),
-                    encryptionKey = profile.encryptionKey,
+                    encryptionKey = encryptionKey.optionalValue(),
                     cookies = cookies.optionalValue(),
                 ),
             )
