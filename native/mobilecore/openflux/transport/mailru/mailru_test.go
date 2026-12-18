@@ -126,21 +126,40 @@ func TestRotationAppliesToAuthenticatedSessions(t *testing.T) {
 	}
 }
 
-// Test4004CooldownStaysOffByDefault pins the knob: upstream reconnects on the
-// ordinary backoff, and the cooldown that was tried here made no observable
-// difference while costing a 30 s dead window on every kick. It must stay
-// reachable (behind the constant) but disabled.
-func Test4004CooldownStaysOffByDefault(t *testing.T) {
+// Test4004CooldownEscalatesAfterFirstKick verifies that the first 4004 kick
+// keeps upstream's immediate ordinary backoff (mailruKickCooldown == 0), while
+// consecutive kicks escalate (20 s, 40 s, ... capped at 5 min) and reset once a
+// session survives mailruKickStreakResetAge.
+func Test4004CooldownEscalatesAfterFirstKick(t *testing.T) {
 	src := string(readTransportSource(t, "mailru.go"))
-	if !strings.Contains(src, "mailruKickCooldown > 0 && strings.Contains(text, \"4004\")") {
-		t.Fatal("the 4004 cooldown must stay behind its knob so it can be re-enabled")
+	if !strings.Contains(src, "t.nextKickCooldown()") {
+		t.Fatal("handleMessage must call nextKickCooldown on 4004 kicks")
 	}
 	if !strings.Contains(src, "wait > d") {
 		t.Fatal("scheduleReconnect ignores the 4004 cooldown")
 	}
 	if mailruKickCooldown != 0 {
-		t.Fatalf("kick cooldown = %v; upstream reconnects on the ordinary backoff and the "+
-			"cooldown made no observable difference", mailruKickCooldown)
+		t.Fatalf("first kick cooldown = %v; want 0", mailruKickCooldown)
+	}
+	var tr MailruDocsTransport
+	if got := tr.nextKickCooldown(); got != 0 {
+		t.Fatalf("kick 1 wait = %v; want 0", got)
+	}
+	if got := tr.nextKickCooldown(); got != 20*time.Second {
+		t.Fatalf("kick 2 wait = %v; want 20s", got)
+	}
+	if got := tr.nextKickCooldown(); got != 40*time.Second {
+		t.Fatalf("kick 3 wait = %v; want 40s", got)
+	}
+	for i := 0; i < 6; i++ {
+		_ = tr.nextKickCooldown()
+	}
+	if got := tr.nextKickCooldown(); got != mailruKickBackoffMax {
+		t.Fatalf("capped wait = %v; want %v", got, mailruKickBackoffMax)
+	}
+	tr.sessionStart.Store(time.Now().Add(-mailruKickStreakResetAge - time.Second).UnixNano())
+	if got := tr.nextKickCooldown(); got != 0 {
+		t.Fatalf("wait after recovery = %v; want 0", got)
 	}
 }
 
